@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    />
+    <title>Echo Server</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="panel">
+      <header>
+        <h1>Echo Server</h1>
+        <p class="subtitulo">Manejador de sesiones de Echo Chamber</p>
+      </header>
+
+      <section class="estado" id="estado">Conectando…</section>
+
+      <section class="placeholder">
+        <h2>Sesiones auspiciadas</h2>
+        <p class="vacio">
+          Todavia no hay auspicio de sesion activo. El panel de sesiones en vivo entra en la issue
+          <code>#12</code>.
+        </p>
+      </section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
