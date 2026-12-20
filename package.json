@@ -1,12 +1,13 @@
 {
-  "name": "echo-server",
+  "name": "echo-chamber",
   "version": "0.1.0",
-  "description": "Manejador de sesiones de Echo Chamber.",
+  "description": "Capsula de eco para la evaluacion de desarrollo en un entorno cerrado.",
   "author": "nicobartok0",
   "license": "MIT",
   "private": true,
   "main": "./out/main/index.js",
   "scripts": {
+    "postinstall": "node scripts/instalar-electron.mjs",
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview",
@@ -41,8 +42,8 @@
     "vitest": "^5.1.2"
   },
   "build": {
-    "appId": "ar.edu.um.echo.server",
-    "productName": "Echo Server",
+    "appId": "ar.edu.um.echo.chamber",
+    "productName": "Echo Chamber",
     "directories": {
       "output": "release"
     },
@@ -61,5 +62,8 @@
       ],
       "category": "Education"
     }
+  },
+  "allowScripts": {
+    "electron-winstaller": false
   }
 }

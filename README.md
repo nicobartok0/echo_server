@@ -16,7 +16,7 @@ recibe el monitoreo de cada alumno en vivo y guarda la evidencia de cada sesión
 Requisitos: Node 24 o superior.
 
 ```bash
-npm install
+npm install        # el postinstall deja descargado el binario de Electron
 npm run dev      # levanta la app con el panel y el servidor HTTP/WebSocket
 npm test         # tests
 npm run lint     # eslint
@@ -24,6 +24,10 @@ npm run typecheck
 npm run build    # compila main, preload y renderer a out/
 npm run dist     # genera el instalador en release/
 ```
+
+Electron 45 no descarga su binario en el `postinstall`: lo baja al primer uso. El
+`postinstall` de este proyecto se encarga de dejarlo listo, así que `npm run dev` anda de una.
+Para saltear esa descarga (por ejemplo en la CI) está `ELECTRON_SKIP_BINARY_DOWNLOAD=1`.
 
 El servidor HTTP/WebSocket escucha en el puerto `8720` por defecto. Se puede cambiar con la variable
 de entorno `ECHO_SERVER_PUERTO`.
