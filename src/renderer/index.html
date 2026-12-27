@@ -16,14 +16,50 @@
         <p class="subtitulo">Manejador de sesiones de Echo Chamber</p>
       </header>
 
-      <section class="estado" id="estado">Conectando…</section>
+      <section class="bloque">
+        <h2>Auspicio de sesión</h2>
+        <div id="auspicio-activo" class="vacio">No hay ningún auspicio activo.</div>
 
-      <section class="placeholder">
-        <h2>Sesiones auspiciadas</h2>
-        <p class="vacio">
-          Todavia no hay auspicio de sesion activo. El panel de sesiones en vivo entra en la issue
-          <code>#12</code>.
-        </p>
+        <form id="form-auspicio">
+          <label>
+            Nombre del examen
+            <input
+              type="text"
+              id="nombre"
+              placeholder="Examen de Funciones de Python 23/04"
+              required
+            />
+          </label>
+
+          <fieldset>
+            <legend>Endpoints adicionales (opcional)</legend>
+            <p class="apagado">
+              Si el alumno tiene que desarrollar contra una API que proveés, agregala acá. El
+              contenedor deja salir sólo a GitHub y a estos destinos.
+            </p>
+            <div id="reglas"></div>
+            <button type="button" id="agregar-regla" class="secundario">Agregar endpoint</button>
+          </fieldset>
+
+          <button type="submit">Iniciar auspicio</button>
+          <p id="error" class="error oculto"></p>
+        </form>
+      </section>
+
+      <section class="bloque">
+        <h2>Sesiones conectadas</h2>
+        <p id="sesiones" class="vacio">Todavía no hay sesiones.</p>
+        <table id="tabla-sesiones" class="oculto">
+          <thead>
+            <tr>
+              <th>Alumno</th>
+              <th>Estado</th>
+              <th>Último hito</th>
+              <th>Advertencias</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
       </section>
     </main>
     <script type="module" src="./main.ts"></script>

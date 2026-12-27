@@ -1,14 +1,18 @@
 import { createServer, type Server } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
 import type { Base } from '../db/base'
+import { auspicioActivo, buscarAuspicioPorKey, type Auspicio } from '../db/auspicios'
+import { buscarPorMail, type Usuario } from '../db/usuarios'
 import { validarMensaje } from '../contrato/validar'
 import type { Mensaje } from '../contrato/tipos'
-import { autenticar } from './autenticacion'
+import { verificarContrasena } from '../db/contrasena'
 import { GestorDeSesiones, type SesionViva } from './sesiones'
 
 export interface ServidorOpciones {
   puerto: number
   base: Base
+  /** Cada quantos segundos se manda el ping del heartbeat. */
+  intervaloHeartbeat?: number
 }
 
 export interface Servidor {
@@ -17,6 +21,9 @@ export interface Servidor {
   puerto(): number
   cerrar(): Promise<void>
 }
+
+/** Segundos entre un ping y el siguiente. */
+const INTERVALO_HEARTBEAT = 30
 
 function ahora(): string {
   return new Date().toISOString()
@@ -37,6 +44,20 @@ function sobre(
   } as Mensaje
 }
 
+type CodigoError =
+  | 'credenciales_invalidas'
+  | 'key_invalida'
+  | 'auspicio_inactivo'
+  | 'sesion_expirada'
+  | 'mensaje_invalido'
+  | 'error_interno'
+
+interface Conexion {
+  socket: WebSocket
+  sesion: SesionViva | null
+  viva: boolean
+}
+
 /**
  * Servidor HTTP + WebSocket del Echo Server.
  * Un solo puerto: el portal de registro, el panel y las conexiones de los chambers.
@@ -44,6 +65,7 @@ function sobre(
 export function crearServidor(opciones: ServidorOpciones): Servidor {
   const { base } = opciones
   const sesiones = new GestorDeSesiones(base)
+  const conexiones = new Set<Conexion>()
 
   const http = createServer((req, res) => {
     if (req.url === '/api/salud') {
@@ -63,8 +85,33 @@ export function crearServidor(opciones: ServidorOpciones): Servidor {
 
   const wss = new WebSocketServer({ server: http })
 
+  // --- heartbeat: detecta conexiones muertas en menos de un minuto ---
+  const intervalo = setInterval(
+    () => {
+      for (const conexion of conexiones) {
+        if (!conexion.viva) {
+          // No respondio al ping anterior: la conexion esta muerta.
+          conexion.socket.terminate()
+          continue
+        }
+        conexion.viva = false
+        try {
+          conexion.socket.ping()
+        } catch {
+          conexion.socket.terminate()
+        }
+      }
+    },
+    (opciones.intervaloHeartbeat ?? INTERVALO_HEARTBEAT) * 1000,
+  )
+
   wss.on('connection', (socket: WebSocket) => {
-    let sesion: SesionViva | null = null
+    const conexion: Conexion = { socket, sesion: null, viva: true }
+    conexiones.add(conexion)
+
+    socket.on('pong', () => {
+      conexion.viva = true
+    })
 
     socket.on('message', (datos) => {
       let crudo: unknown
@@ -84,38 +131,11 @@ export function crearServidor(opciones: ServidorOpciones): Servidor {
       const mensaje = validado.mensaje
 
       if (mensaje.tipo === 'autenticar') {
-        const resultado = autenticar(base, {
-          key: mensaje.payload.key,
-          mail: mensaje.payload.mail,
-          contrasena: mensaje.payload.contrasena,
-        })
-        if (!resultado.ok) {
-          enviarError(
-            socket,
-            null,
-            mensaje.payload.mail,
-            resultado.codigo,
-            mensajeDeError(resultado.codigo),
-          )
-          socket.close(4001, resultado.codigo)
-          return
-        }
-        const auspicio = base
-          .prepare('SELECT id FROM auspicios WHERE key = ?')
-          .get(mensaje.payload.key) as { id: number }
-        sesion = sesiones.abrir(resultado.usuario, auspicio.id)
-        socket.send(
-          JSON.stringify(
-            sobre('autenticado', sesion.id, sesion.mail, {
-              sesion_id: sesion.id,
-              rol: sesion.rol,
-            }),
-          ),
-        )
+        autenticar(conexion, mensaje)
         return
       }
 
-      if (!sesion) {
+      if (!conexion.sesion) {
         enviarError(
           socket,
           null,
@@ -126,15 +146,113 @@ export function crearServidor(opciones: ServidorOpciones): Servidor {
         return
       }
 
-      sesiones.aplicar(sesion, mensaje)
+      sesiones.aplicar(conexion.sesion, mensaje)
     })
 
     socket.on('close', () => {
-      if (sesion) {
-        sesiones.cerrar(sesion, sesion.estado === 'abierta' ? 'interrumpida' : sesion.estado)
+      conexiones.delete(conexion)
+      if (conexion.sesion) {
+        sesiones.cerrar(
+          conexion.sesion,
+          conexion.sesion.firma?.validado ? 'firmada' : 'interrumpida',
+        )
       }
     })
+
+    socket.on('error', () => {
+      conexiones.delete(conexion)
+    })
   })
+
+  function autenticar(conexion: Conexion, mensaje: Extract<Mensaje, { tipo: 'autenticar' }>): void {
+    const { key, mail, contrasena } = mensaje.payload
+    const usuario = buscarPorMail(base, mail)
+
+    if (!usuario || !verificarContrasena(usuario.hash_contrasena, contrasena)) {
+      enviarError(
+        conexion.socket,
+        null,
+        mail,
+        'credenciales_invalidas',
+        'Mail o contrasena incorrectos.',
+      )
+      conexion.socket.close(4001, 'credenciales_invalidas')
+      return
+    }
+
+    const auspicio = buscarAuspicioPorKey(base, key)
+    if (!auspicio) {
+      enviarError(conexion.socket, null, mail, 'key_invalida', 'La key de sesion no existe.')
+      conexion.socket.close(4002, 'key_invalida')
+      return
+    }
+    if (auspicio.estado !== 'activo') {
+      enviarError(
+        conexion.socket,
+        null,
+        mail,
+        'auspicio_inactivo',
+        'No hay ningun auspicio de sesion activo.',
+      )
+      conexion.socket.close(4003, 'auspicio_inactivo')
+      return
+    }
+
+    // Reanudar la sesion anterior si el alumno trae el id (ventana de gracia).
+    const sesionIdPrevio = mensaje.payload.sesion_id ?? null
+    let sesion: SesionViva
+    let reanudada = false
+
+    if (sesionIdPrevio) {
+      const resultado = sesiones.reanudar(sesionIdPrevio, usuario, auspicio.id)
+      if (!resultado.ok) {
+        const codigo: CodigoError =
+          resultado.motivo === 'sesion_expirada' ? 'sesion_expirada' : 'mensaje_invalido'
+        enviarError(
+          conexion.socket,
+          null,
+          mail,
+          codigo,
+          resultado.motivo === 'sesion_expirada'
+            ? 'La ventana de gracia de 20 minutos ya vencio.'
+            : 'No se puede retomar la sesion anterior.',
+        )
+        conexion.socket.close(4004, resultado.motivo)
+        return
+      }
+      sesion = resultado.sesion
+      reanudada = resultado.reanudada
+    } else {
+      sesion = sesiones.abrir(usuario, auspicio.id)
+    }
+
+    conexion.sesion = sesion
+
+    if (reanudada) {
+      // Volver a entrar a la misma sesion es actividad sospechosa critica.
+      sesiones.aplicar(sesion, {
+        tipo: 'evento',
+        sesion_id: sesion.id,
+        mail: sesion.mail,
+        timestamp: ahora(),
+        payload: {
+          evento: 'reconexion_misma_sesion',
+          severidad: 'critico',
+          detalle: 'El alumno salio de la sesion y volvio a entrar.',
+        },
+      })
+    }
+
+    conexion.socket.send(
+      JSON.stringify(
+        sobre('autenticado', sesion.id, sesion.mail, {
+          sesion_id: sesion.id,
+          rol: sesion.rol,
+          endpoints_permitidos: auspicio.endpoints_permitidos,
+        }),
+      ),
+    )
+  }
 
   return {
     http,
@@ -145,8 +263,9 @@ export function crearServidor(opciones: ServidorOpciones): Servidor {
     },
     cerrar: () =>
       new Promise<void>((resolve) => {
-        for (const cliente of wss.clients) {
-          cliente.close()
+        clearInterval(intervalo)
+        for (const conexion of conexiones) {
+          conexion.socket.close()
         }
         wss.close(() => http.close(() => resolve()))
       }),
@@ -157,27 +276,12 @@ function enviarError(
   socket: WebSocket,
   sesionId: string | null,
   mail: string,
-  codigo:
-    | 'credenciales_invalidas'
-    | 'key_invalida'
-    | 'auspicio_inactivo'
-    | 'sesion_expirada'
-    | 'mensaje_invalido'
-    | 'error_interno',
+  codigo: CodigoError,
   texto: string,
 ): void {
   socket.send(JSON.stringify(sobre('error', sesionId, mail, { codigo, mensaje: texto })))
 }
 
-function mensajeDeError(codigo: string): string {
-  switch (codigo) {
-    case 'key_invalida':
-      return 'La key de sesion no existe.'
-    case 'auspicio_inactivo':
-      return 'No hay ningun auspicio de sesion activo.'
-    case 'credenciales_invalidas':
-      return 'Mail o contrasena incorrectos.'
-    default:
-      return 'No se pudo iniciar la sesion.'
-  }
-}
+/** Reexport para que el main pueda consultar el auspicio activo. */
+export { auspicioActivo }
+export type { Auspicio, Usuario }

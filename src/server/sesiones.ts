@@ -26,15 +26,28 @@ export interface SesionViva {
   firma: { validado: boolean; repositorio: string; motivo: string | null } | null
 }
 
+/** Minutos que el alumno tiene para volver a la sesion despues de cerrarla. */
+export const VENTANA_DE_GRACIA_MINUTOS = 20
+
+export type MotivoRechazo =
+  'sesion_inexistente' | 'sesion_de_otra_sesion' | 'sesion_expirada' | 'sesion_no_reanudable'
+
 /**
  * Mantiene las sesiones vivas del auspicio activo.
- * El server es la autoridad sobre el estado de cada sesion.
+ *
+ * El server es la autoridad sobre el estado de cada sesion: decide si una
+ * reconexion es la misma sesion (dentro de la ventana de gracia) o una
+ * sesion nueva.
  */
 export class GestorDeSesiones {
   private readonly sesiones = new Map<string, SesionViva>()
 
-  constructor(private readonly base: Base) {}
+  constructor(
+    private readonly base: Base,
+    private readonly ahora: () => Date = () => new Date(),
+  ) {}
 
+  /** Abre una sesion nueva. */
   abrir(usuario: Usuario, auspicioId: number): SesionViva {
     const sesion: SesionViva = {
       id: randomUUID(),
@@ -44,7 +57,7 @@ export class GestorDeSesiones {
       rol: usuario.rol,
       auspicio_id: auspicioId,
       estado: 'abierta',
-      iniciada_en: new Date().toISOString(),
+      iniciada_en: this.ahora().toISOString(),
       cerrada_en: null,
       hitos: [],
       ultimo_hito: null,
@@ -61,6 +74,45 @@ export class GestorDeSesiones {
       .run(sesion.id, auspicioId, usuario.id, sesion.mail, sesion.iniciada_en)
 
     return sesion
+  }
+
+  /**
+   * Reanuda una sesion existente.
+   *
+   * Da error si la sesion no existe, es de otro alumno, es de otro auspicio o
+   * ya paso la ventana de gracia.
+   */
+  reanudar(
+    sesionId: string,
+    usuario: Usuario,
+    auspicioId: number,
+  ): { ok: true; sesion: SesionViva; reanudada: boolean } | { ok: false; motivo: MotivoRechazo } {
+    const sesion = this.sesiones.get(sesionId) ?? this.cargarDeLaBase(sesionId)
+    if (!sesion) return { ok: false, motivo: 'sesion_inexistente' }
+    if (sesion.mail !== usuario.mail) return { ok: false, motivo: 'sesion_de_otra_sesion' }
+    if (sesion.auspicio_id !== auspicioId) return { ok: false, motivo: 'sesion_de_otra_sesion' }
+
+    const reanudada = sesion.estado !== 'abierta' || sesion.cerrada_en !== null
+    if (reanudada && !this.dentroDeLaVentana(sesion)) {
+      this.marcarExpirada(sesion)
+      return { ok: false, motivo: 'sesion_expirada' }
+    }
+    if (sesion.estado === 'firmada' || sesion.estado === 'cerrada') {
+      return { ok: false, motivo: 'sesion_no_reanudable' }
+    }
+
+    sesion.estado = 'abierta'
+    sesion.cerrada_en = null
+    this.sesiones.set(sesion.id, sesion)
+    this.persistir(sesion)
+    return { ok: true, sesion, reanudada }
+  }
+
+  /** True si la sesion se puede reanudar todavia (ventana rodante). */
+  dentroDeLaVentana(sesion: SesionViva): boolean {
+    if (!sesion.cerrada_en) return true
+    const limite = new Date(sesion.cerrada_en).getTime() + VENTANA_DE_GRACIA_MINUTOS * 60_000
+    return this.ahora().getTime() <= limite
   }
 
   obtener(sesionId: string): SesionViva | undefined {
@@ -107,10 +159,62 @@ export class GestorDeSesiones {
     this.persistir(sesion)
   }
 
+  /** Cierra la sesion. Si no se firmó, queda interrumpida. */
   cerrar(sesion: SesionViva, estado: EstadoSesion = 'cerrada'): void {
-    sesion.estado = estado
-    sesion.cerrada_en = new Date().toISOString()
+    if (estado === 'cerrada' && sesion.estado === 'abierta') {
+      sesion.estado = sesion.firma?.validado ? 'firmada' : 'interrumpida'
+    } else {
+      sesion.estado = estado
+    }
+    sesion.cerrada_en = this.ahora().toISOString()
     this.persistir(sesion)
+  }
+
+  /** Marca como expiradas las sesiones que se quedaron sin_alumno. */
+  expirarVencidas(): SesionViva[] {
+    const vencidas: SesionViva[] = []
+    for (const sesion of this.sesiones.values()) {
+      if (sesion.estado === 'interrumpida' && !this.dentroDeLaVentana(sesion)) {
+        this.marcarExpirada(sesion)
+        vencidas.push(sesion)
+      }
+    }
+    return vencidas
+  }
+
+  private marcarExpirada(sesion: SesionViva): void {
+    sesion.estado = 'expirada'
+    this.persistir(sesion)
+  }
+
+  /** Recupera una sesion de la base (por ejemplo, tras reiniciar el server). */
+  private cargarDeLaBase(sesionId: string): SesionViva | undefined {
+    const fila = this.base.prepare('SELECT * FROM sesiones WHERE id = ?').get(sesionId) as
+      Record<string, unknown> | undefined
+    if (!fila) return undefined
+    let hitos: string[] = []
+    try {
+      hitos = JSON.parse(String(fila['hitos'] ?? '[]')) as string[]
+    } catch {
+      hitos = []
+    }
+    const sesion: SesionViva = {
+      id: String(fila['id']),
+      mail: String(fila['mail']),
+      nombre: '',
+      apellido: '',
+      rol: 'Alumno',
+      auspicio_id: Number(fila['auspicio_id'] ?? 0),
+      estado: (fila['estado'] as EstadoSesion) ?? 'cerrada',
+      iniciada_en: String(fila['iniciada_en']),
+      cerrada_en: fila['cerrada_en'] ? String(fila['cerrada_en']) : null,
+      hitos,
+      ultimo_hito: hitos[hitos.length - 1] ?? null,
+      avisos: [],
+      firma: null,
+    }
+    this.sesiones.set(sesion.id, sesion)
+    return sesion
   }
 
   private persistir(sesion: SesionViva): void {
