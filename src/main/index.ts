@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { cargarConfiguracion } from '../config'
 import { abrirBase } from '../db/base'
 import {
   actualizarReglas,
@@ -13,8 +14,8 @@ import {
 import { registrarUsuario } from '../db/usuarios'
 import { crearServidor } from '../server/servidor'
 
-const PUERTO_POR_DEFECTO = 8720
-const puerto = Number(process.env['ECHO_SERVER_PUERTO'] ?? PUERTO_POR_DEFECTO)
+const configuracion = cargarConfiguracion()
+const puerto = configuracion.puerto
 
 let ventana: BrowserWindow | null = null
 
@@ -42,7 +43,13 @@ async function crearVentana(): Promise<void> {
 
 app.whenReady().then(async () => {
   const base = abrirBase(join(app.getPath('userData'), 'echo.db'))
-  const servidor = crearServidor({ puerto, base })
+  const servidor = crearServidor({
+    puerto,
+    base,
+    reservorio: configuracion.reservorio,
+    intervaloExpiracion: configuracion.intervaloExpiracion,
+  })
+  console.log(`Reservorio: ${configuracion.reservorio}`)
 
   await new Promise<void>((resolve, reject) => {
     servidor.http.once('error', reject)

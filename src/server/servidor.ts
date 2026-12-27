@@ -7,12 +7,17 @@ import { validarMensaje } from '../contrato/validar'
 import type { Mensaje } from '../contrato/tipos'
 import { verificarContrasena } from '../db/contrasena'
 import { GestorDeSesiones, type SesionViva } from './sesiones'
+import { crearResolvedor, Reservorio } from './reservorio'
 
 export interface ServidorOpciones {
   puerto: number
   base: Base
+  /** Carpeta base del reservorio. */
+  reservorio: string
   /** Cada quantos segundos se manda el ping del heartbeat. */
   intervaloHeartbeat?: number
+  /** Cada quantos milisegundos se expiran las sesiones sin alumno. */
+  intervaloExpiracion?: number
 }
 
 export interface Servidor {
@@ -66,6 +71,7 @@ export function crearServidor(opciones: ServidorOpciones): Servidor {
   const { base } = opciones
   const sesiones = new GestorDeSesiones(base)
   const conexiones = new Set<Conexion>()
+  const reservorio = new Reservorio(crearResolvedor(opciones.reservorio))
 
   const http = createServer((req, res) => {
     if (req.url === '/api/salud') {
@@ -104,6 +110,14 @@ export function crearServidor(opciones: ServidorOpciones): Servidor {
     },
     (opciones.intervaloHeartbeat ?? INTERVALO_HEARTBEAT) * 1000,
   )
+
+  // Las sesiones que el alumno no retoma dentro de la ventana de gracia
+  // quedan expiradas.
+  const expiracion = setInterval(() => {
+    for (const sesion of sesiones.expirarVencidas()) {
+      console.log(`[server] la sesion ${sesion.id} expiro (ventana de gracia vencida).`)
+    }
+  }, opciones.intervaloExpiracion ?? 30_000)
 
   wss.on('connection', (socket: WebSocket) => {
     const conexion: Conexion = { socket, sesion: null, viva: true }
@@ -147,6 +161,26 @@ export function crearServidor(opciones: ServidorOpciones): Servidor {
       }
 
       sesiones.aplicar(conexion.sesion, mensaje)
+
+      // La evidencia de la sesion queda en el reservorio.
+      const auspicio = buscarAuspicioPorId(base, conexion.sesion.auspicio_id)
+      if (auspicio) {
+        reservorio.registrar(mensaje, conexion.sesion, auspicio)
+        if (mensaje.tipo === 'firma') {
+          reservorio.escribirSesion(conexion.sesion, auspicio, {
+            sesion_id: conexion.sesion.id,
+            mail: conexion.sesion.mail,
+            nombre: conexion.sesion.nombre,
+            apellido: conexion.sesion.apellido,
+            rol: conexion.sesion.rol,
+            estado: conexion.sesion.estado,
+            iniciada_en: conexion.sesion.iniciada_en,
+            cerrada_en: conexion.sesion.cerrada_en,
+            hitos: conexion.sesion.hitos,
+            firma: conexion.sesion.firma,
+          })
+        }
+      }
     })
 
     socket.on('close', () => {
@@ -264,11 +298,34 @@ export function crearServidor(opciones: ServidorOpciones): Servidor {
     cerrar: () =>
       new Promise<void>((resolve) => {
         clearInterval(intervalo)
+        clearInterval(expiracion)
         for (const conexion of conexiones) {
           conexion.socket.close()
         }
         wss.close(() => http.close(() => resolve()))
       }),
+  }
+}
+
+/** Busca el auspicio de una sesion. */
+function buscarAuspicioPorId(base: Base, id: number): Auspicio | undefined {
+  const fila = base.prepare('SELECT * FROM auspicios WHERE id = ?').get(id) as
+    Record<string, unknown> | undefined
+  if (!fila) return undefined
+  let reglas = []
+  try {
+    reglas = JSON.parse(String(fila['endpoints_permitidos'] ?? '[]'))
+  } catch {
+    reglas = []
+  }
+  return {
+    id: Number(fila['id']),
+    nombre: String(fila['nombre']),
+    key: String(fila['key']),
+    estado: fila['estado'] === 'cerrado' ? 'cerrado' : 'activo',
+    creado_en: String(fila['creado_en']),
+    cerrado_en: fila['cerrado_en'] ? String(fila['cerrado_en']) : null,
+    endpoints_permitidos: reglas,
   }
 }
 

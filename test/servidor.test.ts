@@ -13,6 +13,7 @@ const CANTIDAD_ALUMNOS = 30
 
 describe('servidor http + websocket', () => {
   let dir: string
+  let dirReservorio: string
   let base: Base
   let servidor: Servidor
   let auspicio: Auspicio
@@ -20,6 +21,7 @@ describe('servidor http + websocket', () => {
 
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'echo-srv-'))
+    dirReservorio = mkdtempSync(join(tmpdir(), 'echo-reservorio-'))
     base = abrirBase(join(dir, 'echo.db'))
     // El primero que se registra queda como Profesor: los alumnos van después.
     registrarUsuario(base, {
@@ -38,7 +40,7 @@ describe('servidor http + websocket', () => {
     }
     auspicio = crearAuspicio(base, { nombre: 'Examen de Funciones' })
 
-    servidor = crearServidor({ puerto: 0, base })
+    servidor = crearServidor({ puerto: 0, base, reservorio: dirReservorio })
     await new Promise<void>((resolve) => servidor.http.listen(0, () => resolve()))
     url = `ws://127.0.0.1:${servidor.puerto()}`
   })
@@ -47,6 +49,7 @@ describe('servidor http + websocket', () => {
     await servidor.cerrar()
     base.close()
     rmSync(dir, { recursive: true, force: true })
+    rmSync(dirReservorio, { recursive: true, force: true })
   })
 
   it('responde el handshake con sesion_id, rol y el ruleset', async () => {
@@ -112,7 +115,10 @@ describe('servidor http + websocket', () => {
     await new Promise((resolve) => setTimeout(resolve, 150))
 
     // Vuelve a entrar con el id de su sesion.
-    const segundo = await enviarYSalver(url, mensajeAutenticar(auspicio.key, { sesion_id: sesionId }))
+    const segundo = await enviarYSalver(
+      url,
+      mensajeAutenticar(auspicio.key, { sesion_id: sesionId }),
+    )
     expect((segundo.payload as { sesion_id: string }).sesion_id).toBe(sesionId)
 
     const sesion = servidor.sesiones.obtener(sesionId)
@@ -125,9 +131,7 @@ describe('servidor http + websocket', () => {
   it('rechaza reanudar una sesion que no existe', async () => {
     const socket = new WebSocket(url)
     await once(socket, 'open')
-    socket.send(
-      JSON.stringify(mensajeAutenticar(auspicio.key, { sesion_id: 'ses_inexistente' })),
-    )
+    socket.send(JSON.stringify(mensajeAutenticar(auspicio.key, { sesion_id: 'ses_inexistente' })))
 
     const cruda = await once(socket, 'message')
     const mensaje = JSON.parse(String(cruda)) as Mensaje
