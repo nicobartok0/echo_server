@@ -112,11 +112,7 @@ describe('servidor http + websocket', () => {
     await new Promise((resolve) => setTimeout(resolve, 150))
 
     // Vuelve a entrar con el id de su sesion.
-    const base_ = mensajeAutenticar(auspicio.key)
-    const segundo = await enviarYSalver(url, {
-      ...base_,
-      payload: { ...base_.payload, sesion_id: sesionId },
-    })
+    const segundo = await enviarYSalver(url, mensajeAutenticar(auspicio.key, { sesion_id: sesionId }))
     expect((segundo.payload as { sesion_id: string }).sesion_id).toBe(sesionId)
 
     const sesion = servidor.sesiones.obtener(sesionId)
@@ -129,9 +125,8 @@ describe('servidor http + websocket', () => {
   it('rechaza reanudar una sesion que no existe', async () => {
     const socket = new WebSocket(url)
     await once(socket, 'open')
-    const base_ = mensajeAutenticar(auspicio.key)
     socket.send(
-      JSON.stringify({ ...base_, payload: { ...base_.payload, sesion_id: 'ses_inexistente' } }),
+      JSON.stringify(mensajeAutenticar(auspicio.key, { sesion_id: 'ses_inexistente' })),
     )
 
     const cruda = await once(socket, 'message')
@@ -144,12 +139,10 @@ describe('servidor http + websocket', () => {
       Array.from({ length: CANTIDAD_ALUMNOS }, async (_, indice) => {
         const socket = new WebSocket(url)
         await once(socket, 'open')
-        const base_ = mensajeAutenticar(auspicio.key)
         socket.send(
-          JSON.stringify({
-            ...base_,
-            payload: { ...base_.payload, mail: `alumno${indice}@alumnos.um.edu.ar` },
-          }),
+          JSON.stringify(
+            mensajeAutenticar(auspicio.key, { mail: `alumno${indice}@alumnos.um.edu.ar` }),
+          ),
         )
         const cruda = await once(socket, 'message')
         const mensaje = JSON.parse(String(cruda)) as Mensaje
@@ -166,16 +159,21 @@ describe('servidor http + websocket', () => {
   })
 })
 
-function mensajeAutenticar(key: string): Mensaje {
+function mensajeAutenticar(
+  key: string,
+  cambios: { mail?: string; contrasena?: string; sesion_id?: string } = {},
+): Mensaje {
+  const mail = cambios.mail ?? 'alumno0@alumnos.um.edu.ar'
   return {
     tipo: 'autenticar',
     sesion_id: null,
-    mail: 'alumno0@alumnos.um.edu.ar',
+    mail,
     timestamp: new Date().toISOString(),
     payload: {
       key,
-      mail: 'alumno0@alumnos.um.edu.ar',
-      contrasena: 'clave',
+      mail,
+      contrasena: cambios.contrasena ?? 'clave',
+      ...(cambios.sesion_id ? { sesion_id: cambios.sesion_id } : {}),
     },
   }
 }
