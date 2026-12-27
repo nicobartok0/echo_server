@@ -22,6 +22,8 @@ Se abre el programa de Echo Server. Da la opción de iniciar un auspicio de sesi
 
 Al clickear en iniciar el auspicio de sesiones, el programa provee un key de sesión.
 
+El auspicio puede llevar además un **ruleset**: las reglas de acceso a endpoints adicionales que el alumno puede consultar en este examen (host, prefijo de camino opcional y prefijo de secreto opcional). El ruleset viaja al chamber al autenticar la sesión y se puede cambiar con el examen en curso. Ver la spec `007_ruleset_de_endpoints` (chamber).
+
 Cada alumno se va a conectar desde su Echo Chamber con el key de sesión y sus credenciales (correo institucional, contraseña, guardadas en el registro por el servidor para ser autenticadas). El servidor contrasta el mail con su base de datos para resolver nombre y apellido del alumno, y crea la carpeta correspondiente en el reservorio.
 
 Cuando los alumnos terminan de trabajar en sus repositorios, van a firmar el resultado desde el chamber. Echo Server va a recibir la firma y guardar el finalizado de la sesión en su base, con la información de sesión en un reservorio con el nombre del alumno.
