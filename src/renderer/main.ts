@@ -27,7 +27,21 @@ interface Sesion {
   firma: { validado: boolean; repositorio: string } | null
 }
 
+interface Usuario {
+  nombre: string
+  apellido: string
+  mail: string
+  rol: string
+}
+
 interface EchoApi {
+  registrarUsuario: (datos: {
+    nombre: string
+    apellido: string
+    mail: string
+    contrasena: string
+  }) => Promise<{ ok: true; usuario: Usuario } | { ok: false; error: string }>
+  listarUsuarios: () => Promise<Usuario[]>
   crearAuspicio: (datos: {
     nombre: string
     endpoints_permitidos?: ReglaAcceso[]
@@ -44,6 +58,9 @@ declare global {
 }
 
 const formAuspicio = document.getElementById('form-auspicio') as HTMLFormElement
+const formRegistro = document.getElementById('form-registro') as HTMLFormElement
+const errorRegistro = document.getElementById('error-registro')
+const listaUsuarios = document.getElementById('usuarios')
 const nombre = document.getElementById('nombre') as HTMLInputElement
 const contenedorReglas = document.getElementById('reglas') as HTMLDivElement
 const agregarRegla = document.getElementById('agregar-regla') as HTMLButtonElement
@@ -116,6 +133,56 @@ formAuspicio.addEventListener('submit', (evento) => {
     })
 })
 
+formRegistro?.addEventListener('submit', (evento) => {
+  evento.preventDefault()
+  const datos = {
+    nombre: (document.getElementById('nombre') as HTMLInputElement).value.trim(),
+    apellido: (document.getElementById('apellido') as HTMLInputElement).value.trim(),
+    mail: (document.getElementById('mail') as HTMLInputElement).value.trim(),
+    contrasena: (document.getElementById('contrasena') as HTMLInputElement).value,
+  }
+  void window.echo.registrarUsuario(datos).then((resultado) => {
+    if (!resultado.ok) {
+      if (errorRegistro) {
+        errorRegistro.textContent = resultado.error.replace(/^Error:\s*/, '')
+        mostrar(errorRegistro)
+      }
+      return
+    }
+    ocultar(errorRegistro)
+    ;(document.getElementById('contrasena') as HTMLInputElement).value = ''
+    void refrescarUsuarios()
+  })
+})
+
+async function refrescarUsuarios(): Promise<void> {
+  const usuarios = await window.echo.listarUsuarios()
+  if (!listaUsuarios) return
+  if (usuarios.length === 0) {
+    listaUsuarios.textContent = 'Todavía no hay usuarios registrados.'
+    listaUsuarios.className = 'vacio'
+    return
+  }
+  listaUsuarios.className = 'oculto'
+  const tabla = document.createElement('table')
+  tabla.innerHTML =
+    '<thead><tr><th>Alumno</th><th>Correo</th><th>Rol</th></tr></thead><tbody>' +
+    usuarios
+      .map(
+        (u) =>
+          `<tr><td>${u.nombre} ${u.apellido}</td><td>${u.mail}</td>` +
+          `<td class="${u.rol === 'Profesor' ? 'critico' : ''}">${u.rol}</td></tr>`,
+      )
+      .join('') +
+    '</tbody>'
+  listaUsuarios.replaceWith(tabla)
+  listaUsuarios.remove()
+  const titulo = document.createElement('p')
+  titulo.className = 'apagado'
+  titulo.textContent = `${usuarios.length} usuario(s) registrado(s).`
+  tabla.after(titulo)
+}
+
 async function refrescarAuspicio(): Promise<void> {
   const auspicio = await window.echo.auspicioActivo()
   if (!auspicio) {
@@ -176,5 +243,6 @@ async function refrescarSesiones(): Promise<void> {
 }
 
 void refrescarAuspicio()
+void refrescarUsuarios()
 void refrescarSesiones()
 setInterval(() => void refrescarSesiones(), 2000)

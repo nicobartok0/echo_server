@@ -46,6 +46,9 @@ const api = {
   }): Promise<Resultado<{ nombre: string; apellido: string; rol: string }>> =>
     ipcRenderer.invoke('usuario:registrar', datos),
 
+  listarUsuarios: (): Promise<{ nombre: string; apellido: string; mail: string; rol: string }[]> =>
+    ipcRenderer.invoke('usuario:listar'),
+
   crearAuspicio: (datos: {
     nombre: string
     endpoints_permitidos?: ReglaAcceso[]

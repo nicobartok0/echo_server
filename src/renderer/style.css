@@ -189,3 +189,18 @@ th {
   color: var(--apagado);
   font-size: 13px;
 }
+
+/* Formulario de registro */
+.fila {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+form#form-registro {
+  margin-top: 14px;
+}
+
+table + .apagado {
+  margin-top: 10px;
+}

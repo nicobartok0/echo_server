@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { cargarConfiguracion } from '../config'
+import { cargarConfiguracion, type Configuracion } from '../config'
 import { abrirBase } from '../db/base'
 import {
   actualizarReglas,
@@ -11,11 +11,10 @@ import {
   listarAuspicios,
   type ReglaAcceso,
 } from '../db/auspicios'
-import { registrarUsuario } from '../db/usuarios'
+import { listarUsuarios, registrarUsuario } from '../db/usuarios'
 import { crearServidor } from '../server/servidor'
 
-const configuracion = cargarConfiguracion()
-const puerto = configuracion.puerto
+let configuracion: Configuracion
 
 let ventana: BrowserWindow | null = null
 
@@ -38,13 +37,21 @@ async function crearVentana(): Promise<void> {
   })
 
   ventana.on('ready-to-show', () => ventana?.show())
-  await ventana.loadFile(join(__dirname, '../renderer/index.html'))
+  // En desarrollo, electron-vite sirve el renderer desde el servidor de Vite
+  // (ELECTRON_RENDERER_URL). En produccion, desde el archivo compilado.
+  // Sin esto, en `npm run dev` se carga el renderer viejo que quedo en out/.
+  if (process.env['ELECTRON_RENDERER_URL']) {
+    await ventana.loadURL(process.env['ELECTRON_RENDERER_URL'])
+  } else {
+    await ventana.loadFile(join(__dirname, '../renderer/index.html'))
+  }
 }
 
 app.whenReady().then(async () => {
+  configuracion = cargarConfiguracion(app.getPath('userData'))
   const base = abrirBase(join(app.getPath('userData'), 'echo.db'))
   const servidor = crearServidor({
-    puerto,
+    puerto: configuracion.puerto,
     base,
     reservorio: configuracion.reservorio,
     intervaloExpiracion: configuracion.intervaloExpiracion,
@@ -53,7 +60,7 @@ app.whenReady().then(async () => {
 
   await new Promise<void>((resolve, reject) => {
     servidor.http.once('error', reject)
-    servidor.http.listen(puerto, () => resolve())
+    servidor.http.listen(configuracion.puerto, () => resolve())
   })
   console.log(`Echo Server escuchando en el puerto ${servidor.puerto()}`)
 
@@ -69,6 +76,15 @@ app.whenReady().then(async () => {
       return { ok: false, error: String(error) }
     }
   })
+
+  ipcMain.handle('usuario:listar', () =>
+    listarUsuarios(base).map((u) => ({
+      nombre: u.nombre,
+      apellido: u.apellido,
+      mail: u.mail,
+      rol: u.rol,
+    })),
+  )
 
   // --- auspicios ---
   ipcMain.handle(

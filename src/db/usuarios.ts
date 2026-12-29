@@ -62,6 +62,15 @@ export function buscarPorMail(base: Base, mail: string): Usuario | undefined {
   return fila ? aUsuario(fila) : undefined
 }
 
+/** Lista los usuarios registrados, del mas nuevo al mas viejo. */
+export function listarUsuarios(base: Base): Usuario[] {
+  const filas = base.prepare('SELECT * FROM usuarios ORDER BY id').all() as Record<
+    string,
+    unknown
+  >[]
+  return filas.map(aUsuario)
+}
+
 export function contarUsuarios(base: Base): number {
   const fila = base.prepare('SELECT COUNT(*) AS total FROM usuarios').get() as {
     total: number

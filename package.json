@@ -1,5 +1,5 @@
 {
-  "name": "echo-chamber",
+  "name": "echo-server",
   "version": "0.1.0",
   "description": "Capsula de eco para la evaluacion de desarrollo en un entorno cerrado.",
   "author": "nicobartok0",
