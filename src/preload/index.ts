@@ -46,8 +46,25 @@ const api = {
   }): Promise<Resultado<{ nombre: string; apellido: string; rol: string }>> =>
     ipcRenderer.invoke('usuario:registrar', datos),
 
-  listarUsuarios: (): Promise<{ nombre: string; apellido: string; mail: string; rol: string }[]> =>
-    ipcRenderer.invoke('usuario:listar'),
+  editarUsuario: (datos: {
+    id: number
+    cambios: {
+      nombre?: string
+      apellido?: string
+      mail?: string
+      rol?: string
+      contrasena?: string
+    }
+  }): Promise<
+    Resultado<{ id: number; nombre: string; apellido: string; mail: string; rol: string }>
+  > => ipcRenderer.invoke('usuario:editar', datos),
+
+  eliminarUsuario: (id: number): Promise<{ ok: true } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('usuario:eliminar', id),
+
+  listarUsuarios: (): Promise<
+    { id: number; nombre: string; apellido: string; mail: string; rol: string }[]
+  > => ipcRenderer.invoke('usuario:listar'),
 
   crearAuspicio: (datos: {
     nombre: string

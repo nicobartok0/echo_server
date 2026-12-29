@@ -159,6 +159,10 @@ formRegistro?.addEventListener('submit', (evento) => {
   }
 
   if (usuarioEnEdicion === null) {
+    if (!datos.contrasena) {
+      mostrarErrorRegistro('La contrasena es obligatoria al registrar un usuario.')
+      return
+    }
     void window.echo.registrarUsuario(datos).then((resultado) => {
       if (!resultado.ok) {
         mostrarErrorRegistro(resultado.error)
