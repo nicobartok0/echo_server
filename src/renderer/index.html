@@ -68,14 +68,34 @@
               <input type="email" id="mail" required />
             </label>
             <label>
-              Contraseña
-              <input type="password" id="contrasena" required />
+              Rol
+              <select id="rol">
+                <option value="Alumno">Alumno</option>
+                <option value="Profesor">Profesor</option>
+              </select>
             </label>
           </div>
-          <button type="submit">Registrar</button>
+          <div class="fila">
+            <label>
+              Contraseña
+              <input
+                type="password"
+                id="contrasena"
+                placeholder="(dejala vacía para no cambiarla)"
+              />
+            </label>
+            <div class="acciones">
+              <button type="submit" id="boton-usuario">Registrar</button>
+              <button type="button" id="cancelar-edicion" class="secundario oculto">
+                Cancelar
+              </button>
+            </div>
+          </div>
           <p id="error-registro" class="error oculto"></p>
         </form>
-        <p id="usuarios" class="vacio">Todavía no hay usuarios registrados.</p>
+        <div id="lista-usuarios">
+          <p class="vacio">Todavía no hay usuarios registrados.</p>
+        </div>
       </section>
 
       <section class="bloque">

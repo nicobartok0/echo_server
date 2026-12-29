@@ -28,6 +28,7 @@ interface Sesion {
 }
 
 interface Usuario {
+  id?: number
   nombre: string
   apellido: string
   mail: string
@@ -42,6 +43,17 @@ interface EchoApi {
     contrasena: string
   }) => Promise<{ ok: true; usuario: Usuario } | { ok: false; error: string }>
   listarUsuarios: () => Promise<Usuario[]>
+  editarUsuario: (datos: {
+    id: number
+    cambios: {
+      nombre?: string
+      apellido?: string
+      mail?: string
+      rol?: string
+      contrasena?: string
+    }
+  }) => Promise<{ ok: true; usuario: Usuario } | { ok: false; error: string }>
+  eliminarUsuario: (id: number) => Promise<{ ok: true } | { ok: false; error: string }>
   crearAuspicio: (datos: {
     nombre: string
     endpoints_permitidos?: ReglaAcceso[]
@@ -60,7 +72,11 @@ declare global {
 const formAuspicio = document.getElementById('form-auspicio') as HTMLFormElement
 const formRegistro = document.getElementById('form-registro') as HTMLFormElement
 const errorRegistro = document.getElementById('error-registro')
-const listaUsuarios = document.getElementById('usuarios')
+const botonUsuario = document.getElementById('boton-usuario') as HTMLButtonElement
+const botonCancelar = document.getElementById('cancelar-edicion') as HTMLButtonElement
+const campoRol = document.getElementById('rol') as HTMLSelectElement
+/** Id del usuario que se esta editando (null = alta). */
+let usuarioEnEdicion: number | null = null
 const nombre = document.getElementById('nombre') as HTMLInputElement
 const contenedorReglas = document.getElementById('reglas') as HTMLDivElement
 const agregarRegla = document.getElementById('agregar-regla') as HTMLButtonElement
@@ -141,46 +157,132 @@ formRegistro?.addEventListener('submit', (evento) => {
     mail: (document.getElementById('mail') as HTMLInputElement).value.trim(),
     contrasena: (document.getElementById('contrasena') as HTMLInputElement).value,
   }
-  void window.echo.registrarUsuario(datos).then((resultado) => {
-    if (!resultado.ok) {
-      if (errorRegistro) {
-        errorRegistro.textContent = resultado.error.replace(/^Error:\s*/, '')
-        mostrar(errorRegistro)
+
+  if (usuarioEnEdicion === null) {
+    void window.echo.registrarUsuario(datos).then((resultado) => {
+      if (!resultado.ok) {
+        mostrarErrorRegistro(resultado.error)
+        return
       }
-      return
-    }
-    ocultar(errorRegistro)
-    ;(document.getElementById('contrasena') as HTMLInputElement).value = ''
-    void refrescarUsuarios()
-  })
+      limpiarFormulario()
+      void refrescarUsuarios()
+    })
+    return
+  }
+
+  void window.echo
+    .editarUsuario({
+      id: usuarioEnEdicion,
+      cambios: {
+        nombre: datos.nombre,
+        apellido: datos.apellido,
+        mail: datos.mail,
+        rol: campoRol.value,
+        ...(datos.contrasena ? { contrasena: datos.contrasena } : {}),
+      },
+    })
+    .then((resultado) => {
+      if (!resultado.ok) {
+        mostrarErrorRegistro(resultado.error)
+        return
+      }
+      limpiarFormulario()
+      void refrescarUsuarios()
+    })
 })
+
+function mostrarErrorRegistro(error: string): void {
+  if (errorRegistro) {
+    errorRegistro.textContent = error.replace(/^Error:\s*/, '')
+    mostrar(errorRegistro)
+  }
+}
+
+function limpiarFormulario(): void {
+  usuarioEnEdicion = null
+  if (botonUsuario) botonUsuario.textContent = 'Registrar'
+  if (botonCancelar) ocultar(botonCancelar)
+  ;(document.getElementById('nombre') as HTMLInputElement).value = ''
+  ;(document.getElementById('apellido') as HTMLInputElement).value = ''
+  ;(document.getElementById('mail') as HTMLInputElement).value = ''
+  ;(document.getElementById('contrasena') as HTMLInputElement).value = ''
+  if (campoRol) campoRol.value = 'Alumno'
+  ocultar(errorRegistro)
+}
+
+function editarUsuario(id: number): void {
+  const usuarios = ultimosUsuarios
+  const usuario = usuarios.find((u) => u.id === id)
+  if (!usuario) return
+  usuarioEnEdicion = id
+  ;(document.getElementById('nombre') as HTMLInputElement).value = usuario.nombre
+  ;(document.getElementById('apellido') as HTMLInputElement).value = usuario.apellido
+  ;(document.getElementById('mail') as HTMLInputElement).value = usuario.mail
+  ;(document.getElementById('contrasena') as HTMLInputElement).value = ''
+  if (campoRol) campoRol.value = usuario.rol
+  if (botonUsuario) botonUsuario.textContent = 'Guardar cambios'
+  if (botonCancelar) mostrar(botonCancelar)
+  ocultar(errorRegistro)
+}
+
+botonCancelar?.addEventListener('click', () => {
+  limpiarFormulario()
+})
+
+/** Los ultimo usuarios que se listaron, para poder editarlos. */
+let ultimosUsuarios: Usuario[] = []
 
 async function refrescarUsuarios(): Promise<void> {
   const usuarios = await window.echo.listarUsuarios()
-  if (!listaUsuarios) return
+  ultimosUsuarios = usuarios
+  const contenedor = document.getElementById('lista-usuarios')
+  if (!contenedor) return
   if (usuarios.length === 0) {
-    listaUsuarios.textContent = 'Todavía no hay usuarios registrados.'
-    listaUsuarios.className = 'vacio'
+    contenedor.innerHTML = '<p class="vacio">Todavía no hay usuarios registrados.</p>'
     return
   }
-  listaUsuarios.className = 'oculto'
   const tabla = document.createElement('table')
   tabla.innerHTML =
-    '<thead><tr><th>Alumno</th><th>Correo</th><th>Rol</th></tr></thead><tbody>' +
+    '<thead><tr><th>Alumno</th><th>Correo</th><th>Rol</th><th></th></tr></thead><tbody>' +
     usuarios
       .map(
         (u) =>
           `<tr><td>${u.nombre} ${u.apellido}</td><td>${u.mail}</td>` +
-          `<td class="${u.rol === 'Profesor' ? 'critico' : ''}">${u.rol}</td></tr>`,
+          `<td class="${u.rol === 'Profesor' ? 'destacado' : ''}">${u.rol}</td>` +
+          `<td class="acciones">` +
+          `<button type="button" class="secundario editar" data-id="${u.id}">Editar</button> ` +
+          `<button type="button" class="peligro eliminar" data-id="${u.id}">Eliminar</button>` +
+          `</td></tr>`,
       )
       .join('') +
     '</tbody>'
-  listaUsuarios.replaceWith(tabla)
-  listaUsuarios.remove()
-  const titulo = document.createElement('p')
-  titulo.className = 'apagado'
-  titulo.textContent = `${usuarios.length} usuario(s) registrado(s).`
-  tabla.after(titulo)
+  contenedor.innerHTML = ''
+  contenedor.appendChild(tabla)
+
+  for (const boton of contenedor.querySelectorAll('.editar')) {
+    boton.addEventListener('click', () => editarUsuario(Number(boton.getAttribute('data-id'))))
+  }
+  for (const boton of contenedor.querySelectorAll('.eliminar')) {
+    boton.addEventListener('click', () => {
+      const id = Number(boton.getAttribute('data-id'))
+      const usuario = ultimosUsuarios.find((u) => u.id === id)
+      if (!usuario) return
+      const aceptado = window.confirm(
+        `¿Dar de baja a ${usuario.nombre} ${usuario.apellido} (${usuario.mail})?\n` +
+          'Las sesiones que ya hizo se conservan como evidencia, pero ese correo ' +
+          'deja de poder entrar.',
+      )
+      if (!aceptado) return
+      void window.echo.eliminarUsuario(id).then((resultado) => {
+        if (!resultado.ok) {
+          mostrarErrorRegistro(resultado.error)
+          return
+        }
+        if (usuarioEnEdicion === id) limpiarFormulario()
+        void refrescarUsuarios()
+      })
+    })
+  }
 }
 
 async function refrescarAuspicio(): Promise<void> {

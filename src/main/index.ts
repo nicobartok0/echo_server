@@ -11,7 +11,13 @@ import {
   listarAuspicios,
   type ReglaAcceso,
 } from '../db/auspicios'
-import { listarUsuarios, registrarUsuario } from '../db/usuarios'
+import {
+  editarUsuario,
+  eliminarUsuario,
+  listarUsuarios,
+  registrarUsuario,
+  type CambiosDeUsuario,
+} from '../db/usuarios'
 import { crearServidor } from '../server/servidor'
 
 let configuracion: Configuracion
@@ -77,8 +83,35 @@ app.whenReady().then(async () => {
     }
   })
 
+  ipcMain.handle('usuario:editar', (_evento, datos: { id: number; cambios: CambiosDeUsuario }) => {
+    try {
+      const usuario = editarUsuario(base, datos.id, datos.cambios)
+      return {
+        ok: true,
+        usuario: {
+          nombre: usuario.nombre,
+          apellido: usuario.apellido,
+          mail: usuario.mail,
+          rol: usuario.rol,
+        },
+      }
+    } catch (error) {
+      return { ok: false, error: String(error) }
+    }
+  })
+
+  ipcMain.handle('usuario:eliminar', (_evento, id: number) => {
+    try {
+      eliminarUsuario(base, id)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: String(error) }
+    }
+  })
+
   ipcMain.handle('usuario:listar', () =>
     listarUsuarios(base).map((u) => ({
+      id: u.id,
       nombre: u.nombre,
       apellido: u.apellido,
       mail: u.mail,
