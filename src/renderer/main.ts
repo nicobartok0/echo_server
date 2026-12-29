@@ -267,19 +267,26 @@ async function refrescarUsuarios(): Promise<void> {
       const id = Number(boton.getAttribute('data-id'))
       const usuario = ultimosUsuarios.find((u) => u.id === id)
       if (!usuario) return
-      const aceptado = window.confirm(
-        `¿Dar de baja a ${usuario.nombre} ${usuario.apellido} (${usuario.mail})?\n` +
-          'Las sesiones que ya hizo se conservan como evidencia, pero ese correo ' +
-          'deja de poder entrar.',
-      )
-      if (!aceptado) return
-      void window.echo.eliminarUsuario(id).then((resultado) => {
-        if (!resultado.ok) {
-          mostrarErrorRegistro(resultado.error)
-          return
-        }
-        if (usuarioEnEdicion === id) limpiarFormulario()
-        void refrescarUsuarios()
+      // La confirmacion va en la misma fila: los dialogos nativos del sistema
+      // (window.confirm) se rompen con Wayland y matan la app.
+      const fila = boton.closest('tr')
+      if (!fila) return
+      const celda = fila.querySelector('td.acciones') as HTMLTableCellElement
+      celda.innerHTML = `
+        <span class="apagado">¿Dar de baja a ${usuario.nombre} ${usuario.apellido}?</span>
+        <button type="button" class="peligro confirmar">Sí</button>
+        <button type="button" class="secundario cancelar">No</button>
+      `
+      celda.querySelector('.cancelar')?.addEventListener('click', () => void refrescarUsuarios())
+      celda.querySelector('.confirmar')?.addEventListener('click', () => {
+        void window.echo.eliminarUsuario(id).then((resultado) => {
+          if (!resultado.ok) {
+            mostrarErrorRegistro(resultado.error)
+            return
+          }
+          if (usuarioEnEdicion === id) limpiarFormulario()
+          void refrescarUsuarios()
+        })
       })
     })
   }
